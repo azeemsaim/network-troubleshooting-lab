@@ -95,7 +95,7 @@ bash lab/run-segmentation-demo.sh     # starts, tests and removes the lab; exit 
 | Real capture | `tests/fixtures/ping-macos-loopback.txt` is genuine macOS output |
 | Fictional fixtures | Linux, Windows ping and traceroute outputs use documentation addresses (RFC 5737). Their formats follow the standard tools but were written by hand, not captured. |
 
-No hosted CI has been added yet.
+A GitHub Actions workflow (Ubuntu and macOS) is included but has not run yet, because the repository is unpublished.
 
 ## Design decisions
 
