@@ -113,3 +113,5 @@ A GitHub Actions workflow (Ubuntu and macOS) is included but has not run yet, be
 - Traceroute interpretation is a heuristic. Asymmetric return paths and MPLS can mislead it, as they mislead people.
 
 AI-assisted implementation: designed, reviewed, run and verified as part of a supervised portfolio workflow. See the profile README for how this was done.
+
+[MIT licence](LICENSE)
