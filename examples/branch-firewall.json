@@ -1,0 +1,8 @@
+[
+  {"name": "staff-to-servers-any", "action": "allow", "protocol": "tcp", "source": "10.20.0.0/24", "destination": "10.30.0.0/24", "port": "1-65535"},
+  {"name": "block-staff-rdp-to-servers", "action": "deny", "protocol": "tcp", "source": "10.20.0.0/24", "destination": "10.30.0.0/24", "port": 3389},
+  {"name": "guest-to-internet-web", "action": "allow", "protocol": "tcp", "source": "10.20.1.0/25", "destination": "any", "port": "443"},
+  {"name": "guest-block-internal", "action": "deny", "protocol": "any", "source": "10.20.1.0/25", "destination": "10.0.0.0/8"},
+  {"name": "mgmt-ssh-to-network-devices", "action": "allow", "protocol": "tcp", "source": "10.20.1.208/28", "destination": "10.20.0.0/22", "port": 22},
+  {"name": "staff-dns", "action": "allow", "protocol": "udp", "source": "10.20.0.0/24", "destination": "10.30.0.53/32", "port": 53}
+]

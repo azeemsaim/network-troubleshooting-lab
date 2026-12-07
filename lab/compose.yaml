@@ -1,0 +1,33 @@
+# Isolated segmentation and bastion lab. Every network is internal: no container can reach the internet.
+name: netlab-segmentation
+x-node: &node
+  image: python:3.12-slim-bookworm
+  pull_policy: never
+  volumes: ["./probe.py:/lab/probe.py:ro"]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  app-server:
+    <<: *node
+    command: ["python3", "-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/lab"]
+    networks: { servers: { ipv4_address: 172.31.20.10 } }
+  bastion:
+    <<: *node
+    # Stand-in for an SSH or RDP gateway: a listener on 2222 that only the mgmt network should reach.
+    command: ["python3", "-m", "http.server", "2222", "--bind", "172.31.99.5", "--directory", "/lab"]
+    networks:
+      mgmt: { ipv4_address: 172.31.99.5 }
+      servers: { ipv4_address: 172.31.20.5 }
+  staff-pc:
+    <<: *node
+    command: ["sleep", "infinity"]
+    networks: { staff: { ipv4_address: 172.31.10.50 } }
+  admin-pc:
+    <<: *node
+    command: ["sleep", "infinity"]
+    networks: { mgmt: { ipv4_address: 172.31.99.20 } }
+networks:
+  staff:   { internal: true, ipam: { config: [ { subnet: 172.31.10.0/24 } ] } }
+  servers: { internal: true, ipam: { config: [ { subnet: 172.31.20.0/24 } ] } }
+  mgmt:    { internal: true, ipam: { config: [ { subnet: 172.31.99.0/24 } ] } }

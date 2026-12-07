@@ -1,0 +1,10 @@
+{
+  "base": "10.20.0.0/22",
+  "subnets": {
+    "staff-vlan10": 180,
+    "voice-vlan20": 60,
+    "printers-vlan30": 12,
+    "guest-wifi-vlan40": 100,
+    "mgmt-vlan99": 6
+  }
+}

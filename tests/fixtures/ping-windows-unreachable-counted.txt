@@ -1,0 +1,9 @@
+
+Pinging 192.0.2.99 with 32 bytes of data:
+Reply from 192.0.2.5: Destination host unreachable.
+Reply from 192.0.2.5: Destination host unreachable.
+Reply from 192.0.2.5: Destination host unreachable.
+Reply from 192.0.2.5: Destination host unreachable.
+
+Ping statistics for 192.0.2.99:
+    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),
