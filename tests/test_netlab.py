@@ -74,6 +74,11 @@ class HostCheckTests(unittest.TestCase):
         self.assertIn("SLAAC", addressing.check_host("2001:db8:10::5/56").findings[0])
         self.assertTrue(addressing.check_host("2001:db8:10::5/64", "2001:db8:10::1").ok)
 
+    def test_ipv6_link_local_gateway_equal_to_host_is_rejected(self):
+        result = addressing.check_host("fe80::5/64", "fe80::5")
+        self.assertFalse(result.ok)
+        self.assertIn("own address", " ".join(result.findings))
+
     def test_ipv6_link_local_gateway_is_valid(self):
         self.assertTrue(addressing.check_host("2001:db8:10::5/64", "fe80::1").ok)
 
@@ -177,6 +182,26 @@ class TraceTests(unittest.TestCase):
         t = pathcheck.parse_trace(text)
         self.assertFalse(t.reached_destination)
         self.assertEqual((t.hops[1].address, t.hops[1].unreachable), ("203.0.113.1", "administratively prohibited"))
+
+    def test_unreachable_hop_followed_by_destination_is_not_called_blocking(self):
+        text = ("traceroute to 198.51.100.40 (198.51.100.40), 30 hops max, 60 byte packets\n"
+                " 1  192.168.1.1 (192.168.1.1)  0.5 ms  0.4 ms  0.4 ms\n"
+                " 2  203.0.113.1 (203.0.113.1)  8.1 ms !H  8.0 ms  7.9 ms\n"
+                " 3  198.51.100.40 (198.51.100.40)  9.1 ms  9.0 ms  9.2 ms\n")
+        t = pathcheck.parse_trace(text)
+        self.assertTrue(t.reached_destination)
+        joined = " ".join(t.findings)
+        self.assertNotIn("cannot continue", joined)
+        self.assertIn("later hops still answered", joined)
+
+    def test_latency_rise_at_last_responding_hop_is_not_concluded(self):
+        text = ("traceroute to 198.51.100.40 (198.51.100.40), 30 hops max, 60 byte packets\n"
+                " 1  192.168.1.1 (192.168.1.1)  0.5 ms  0.4 ms  0.4 ms\n"
+                " 2  203.0.113.1 (203.0.113.1)  90.1 ms  90.0 ms  90.2 ms\n"
+                " 3  * * *\n")
+        joined = " ".join(pathcheck.parse_trace(text).findings)
+        self.assertNotIn("stays high to the end", joined)
+        self.assertIn("no later hop answered", joined)
 
     def test_trace_that_hits_the_hop_limit_is_reported(self):
         text = ("traceroute to 198.51.100.40 (198.51.100.40), 2 hops max, 60 byte packets\n"

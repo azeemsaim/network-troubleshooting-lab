@@ -168,14 +168,21 @@ def parse_trace(text: str, destination: str | None = None, jump_ms: float = 30.0
     if reached is None:
         summary.findings.append("The destination could not be identified from the output, so this "
                                 "analysis cannot say whether it was reached.")
-    blocked = next((h for h in hops if h.unreachable), None)
-    if blocked:
-        summary.findings.append(
-            f"Hop {blocked.number} ({blocked.address}) reported destination {blocked.unreachable} unreachable. "
-            "A router or firewall at that hop is rejecting the traffic (routing or an ACL), so the trace "
-            "cannot continue past it. Escalate with this hop.")
     responding = [h for h in hops if h.responded]
     last_responding = responding[-1].number if responding else 0
+    blocked = None
+    reporter = next((h for h in hops if h.unreachable), None)
+    if reporter and last_responding > reporter.number:
+        summary.findings.append(
+            f"Hop {reporter.number} ({reporter.address}) reported destination {reporter.unreachable} "
+            "unreachable for at least one probe, but later hops still answered, so the path is not "
+            "blocked there. Treat it as intermittent and rerun before escalating.")
+    elif reporter:
+        blocked = reporter
+        summary.findings.append(
+            f"Hop {blocked.number} ({blocked.address}) reported destination {blocked.unreachable} unreachable "
+            "and no later hop answered. A router or firewall at that hop is probably rejecting the traffic "
+            "(routing or an ACL). Escalate with this hop.")
 
     silent_middle = [h.number for h in hops if not h.responded and h.number < last_responding]
     if silent_middle:
@@ -195,8 +202,17 @@ def parse_trace(text: str, destination: str | None = None, jump_ms: float = 30.0
     # A latency increase only matters if it persists to every later hop.
     for prev, cur in zip(responding, responding[1:]):
         increase = cur.best_ms - prev.best_ms
+        if increase < jump_ms:
+            continue
+        confirmed_by_destination = reached and cur.address == destination
+        if cur.number == last_responding and not confirmed_by_destination:
+            summary.findings.append(
+                f"Latency rises by about {increase:.0f} ms at hop {cur.number}, but no later hop answered, "
+                "so this can't be told apart from a router answering traceroute slowly. Measure to the "
+                "destination with ping or a TCP test.")
+            continue
         later = [h.best_ms for h in responding if h.number >= cur.number]
-        if increase >= jump_ms and min(later) - prev.best_ms >= jump_ms:
+        if min(later) - prev.best_ms >= jump_ms:
             summary.findings.append(
                 f"Latency rises by about {increase:.0f} ms between hop {prev.number} and hop {cur.number} "
                 "and stays high to the end of the trace. That is where delay is introduced "

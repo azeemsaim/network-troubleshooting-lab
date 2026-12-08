@@ -89,8 +89,8 @@ bash lab/run-segmentation-demo.sh     # starts, tests and removes the lab; exit 
 
 | Evidence | Result |
 | --- | --- |
-| Unit tests, macOS 14.5, Python 3.12.4 | 37 passed |
-| Unit tests, `python:3.12-slim-bookworm` container with `--network none` | 37 passed |
+| Unit tests, macOS 14.5, Python 3.12.4 | 40 passed |
+| Unit tests, `python:3.12-slim-bookworm` container with `--network none` | 40 passed |
 | Segmentation lab, Docker 29.9.2 on macOS | 7 of 7 observed connectivity checks matched the intended policy |
 | Real capture | `tests/fixtures/ping-macos-loopback.txt` is genuine macOS output |
 | Fictional fixtures | Linux, Windows ping and traceroute outputs use documentation addresses (RFC 5737). Their formats follow the standard tools but were written by hand, not captured. |
