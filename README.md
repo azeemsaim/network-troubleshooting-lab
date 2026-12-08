@@ -112,6 +112,8 @@ A GitHub Actions workflow (Ubuntu and macOS) is included but has not run yet, be
 - The Docker lab observes seven specific TCP and DNS paths on one Docker host. It shows Docker bridge-network isolation behaving as intended for those paths. It is not an exhaustive scan, and it doesn't model VLAN tagging (802.1Q), routing or firewalls between real network segments.
 - Traceroute interpretation is a heuristic. Asymmetric return paths and MPLS can mislead it, as they mislead people.
 
-AI-assisted implementation: designed, reviewed, run and verified as part of a supervised portfolio workflow. See the profile README for how this was done.
+## Implementation note
+
+Claude Code (an AI engineering agent) wrote the code and ran the tests and the Docker lab. Codex reviewed it independently. I set the requirements and boundaries, reviewed the evidence and findings, and approved the release.
 
 [MIT licence](LICENSE)
