@@ -16,7 +16,7 @@ Everything runs locally against saved command output, fictional address plans or
 | `python3 -m netlab trace saved-tracert.txt` | Where does latency start, and is it persistent or a harmless router spike? Are silent hops real loss or rate limiting? |
 | `python3 -m netlab firewall rules.json --audit` | Which rules can never match because an earlier rule shadows them, and where does an earlier allow punch through a later deny? |
 | `python3 -m netlab firewall rules.json --flow tcp 10.20.1.50 10.30.0.10 443` | Which rule decides this exact flow (first match, implicit deny)? |
-| `lab/run-segmentation-demo.sh` | Prove a staff VLAN, server VLAN and management network are segmented, with a bastion as the only admin path. |
+| `lab/run-segmentation-demo.sh` | Run seven connectivity checks across three isolated Docker networks (staff, servers, management) with a dual-homed bastion container, and compare each result with the intended policy. |
 
 Exit codes: `0` no findings, `1` findings to review, `2` invalid input.
 
@@ -58,7 +58,7 @@ flowchart LR
     A -. blocked .-> APP
 ```
 
-The bastion is a single container attached to both `mgmt` and `servers`. Containers run read-only with all Linux capabilities dropped. The run on 7 December 2026 ([full output](#what-was-tested)):
+The bastion is one **dual-homed** container attached to both `mgmt` and `servers`, standing in for a jump host. It doesn't route between networks. Containers run read-only with all Linux capabilities dropped and `no-new-privileges`. Seven observed checks from the run on 7 December 2026 ([full output](#what-was-tested)):
 
 ```text
 PASS  bastion    -> app-server:8080        connected   jump host reaches the server VLAN
@@ -89,9 +89,9 @@ bash lab/run-segmentation-demo.sh     # starts, tests and removes the lab; exit 
 
 | Evidence | Result |
 | --- | --- |
-| Unit tests, macOS 14.5, Python 3.12.4 | 29 passed |
-| Unit tests, `python:3.12-slim-bookworm` container with `--network none` | 29 passed |
-| Segmentation lab, Docker 29.9.2 on macOS | 7 of 7 policy checks as expected |
+| Unit tests, macOS 14.5, Python 3.12.4 | 37 passed |
+| Unit tests, `python:3.12-slim-bookworm` container with `--network none` | 37 passed |
+| Segmentation lab, Docker 29.9.2 on macOS | 7 of 7 observed connectivity checks matched the intended policy |
 | Real capture | `tests/fixtures/ping-macos-loopback.txt` is genuine macOS output |
 | Fictional fixtures | Linux, Windows ping and traceroute outputs use documentation addresses (RFC 5737). Their formats follow the standard tools but were written by hand, not captured. |
 
@@ -102,14 +102,14 @@ A GitHub Actions workflow (Ubuntu and macOS) is included but has not run yet, be
 - **Parse saved output instead of sending packets.** A technician can analyse what a user pasted into a ticket, and the analysis is reproducible in tests.
 - **Count genuine replies, not the tool's summary.** Windows `ping` reports router *unreachable* messages as received packets, which hides a failure.
 - **Trust only persistent latency.** A slow hop that later hops don't inherit is usually the router deprioritising traceroute replies, not a fault.
-- **Warn on allow-before-deny, not deny-before-allow.** An earlier deny overlapping a later allow is the normal "exceptions first" pattern and fails safe. The reverse silently permits traffic.
+- **Warn on allow-before-deny, not deny-before-allow.** An earlier deny overlapping a later allow is the normal "exceptions first" pattern and fails safe. The reverse silently permits traffic, unless a deny further up already blocks the overlapping traffic, which the audit checks.
 - **Internal-only Docker networks.** The lab cannot reach the internet, so a mistake in it cannot touch someone else's network.
 
 ## Limitations
 
 - The firewall model is stateless five-tuple first-match. It does not model NAT, zones, application-layer rules, stateful return traffic or object groups.
 - VLSM planning is IPv4 only. IPv6 LANs normally get a /64 each, and the host checker covers that rule.
-- The Docker lab demonstrates segmentation using Docker bridge isolation, not VLAN tagging (802.1Q) on a real switch.
+- The Docker lab observes seven specific TCP and DNS paths on one Docker host. It shows Docker bridge-network isolation behaving as intended for those paths. It is not an exhaustive scan, and it doesn't model VLAN tagging (802.1Q), routing or firewalls between real network segments.
 - Traceroute interpretation is a heuristic. Asymmetric return paths and MPLS can mislead it, as they mislead people.
 
 AI-assisted implementation: designed, reviewed, run and verified as part of a supervised portfolio workflow. See the profile README for how this was done.

@@ -46,9 +46,15 @@ def parse_ping(text: str, high_latency_ms: float = 100.0, jitter_ms: float = 30.
         errors = len(re.findall(r"Destination (?:host|net) unreachable|TTL expired", text, re.I))
         summary = PingSummary("windows", sent, len(rtts), 0.0, rtts, errors)
         if errors and int(stats.group(2)) > len(rtts):
-            summary.findings.append(
-                "Windows reported packets as received, but they were 'Destination host unreachable' "
-                "replies from a router, not from the target. Treat the target as unreachable.")
+            if rtts:
+                summary.findings.append(
+                    f"Windows counted {int(stats.group(2))} packets as received, but only {len(rtts)} were "
+                    f"echo replies from the target; {errors} were router error messages. Loss below is "
+                    "calculated from genuine replies.")
+            else:
+                summary.findings.append(
+                    "Windows reported packets as received, but they were 'Destination host unreachable' "
+                    "replies from a router, not from the target. Treat the target as unreachable.")
     else:
         stats = _UNIX_STATS.search(text)
         if not stats:
@@ -87,6 +93,7 @@ class Hop:
     number: int
     address: str | None
     rtt_ms: list[float]
+    unreachable: str | None = None  # router-reported ICMP unreachable kind, if any
 
     @property
     def responded(self) -> bool:
@@ -100,7 +107,7 @@ class Hop:
 @dataclass
 class TraceSummary:
     hops: list[Hop]
-    reached_destination: bool
+    reached_destination: bool | None  # None when the destination could not be identified
     findings: list[str] = field(default_factory=list)
 
 
@@ -108,9 +115,22 @@ _HOP_LINE = re.compile(r"^\s*(\d+)\s+(.*)$")
 _IP = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:]+)\b")
 
 
+_LINUX_FLAGS = {"!H": "host", "!N": "network", "!P": "protocol", "!X": "administratively prohibited",
+                "!S": "source route", "!F": "fragmentation needed"}
+
+
 def _parse_hop(number: int, rest: str) -> Hop:
     if "Request timed out" in rest or re.fullmatch(r"[\s*]+", rest):
         return Hop(number, None, [])
+    unreachable = None
+    windows = re.search(r"reports: Destination (host|net|protocol) unreachable", rest, re.I)
+    if windows:
+        unreachable = {"net": "network"}.get(windows.group(1).lower(), windows.group(1).lower())
+        rest = rest[:windows.start()]
+    flag = re.search(r"!([HNPXSF])\b", rest)
+    if flag:
+        unreachable = _LINUX_FLAGS["!" + flag.group(1)]
+        rest = re.sub(r"!\w*", " ", rest)
     rtts = [0.5 if lt else float(val) for lt, val in re.findall(r"(<)?([\d.]+)\s*ms", rest)]
     # Remove the RTT columns so the address search does not match numbers like "8.120".
     remainder = re.sub(r"<?[\d.]+\s*ms", " ", rest)
@@ -120,7 +140,7 @@ def _parse_hop(number: int, rest: str) -> Hop:
     if address is None:
         found = _IP.search(remainder)
         address = found.group(1) if found else None
-    return Hop(number, address, rtts)
+    return Hop(number, address, rtts, unreachable)
 
 
 def parse_trace(text: str, destination: str | None = None, jump_ms: float = 30.0) -> TraceSummary:
@@ -140,8 +160,20 @@ def parse_trace(text: str, destination: str | None = None, jump_ms: float = 30.0
     if not hops:
         raise ValueError("no hops found in trace output")
 
-    reached = destination is not None and any(h.address == destination and h.responded for h in hops)
+    if destination is None:
+        reached = None
+    else:
+        reached = any(h.address == destination and h.responded and not h.unreachable for h in hops)
     summary = TraceSummary(hops, reached)
+    if reached is None:
+        summary.findings.append("The destination could not be identified from the output, so this "
+                                "analysis cannot say whether it was reached.")
+    blocked = next((h for h in hops if h.unreachable), None)
+    if blocked:
+        summary.findings.append(
+            f"Hop {blocked.number} ({blocked.address}) reported destination {blocked.unreachable} unreachable. "
+            "A router or firewall at that hop is rejecting the traffic (routing or an ACL), so the trace "
+            "cannot continue past it. Escalate with this hop.")
     responding = [h for h in hops if h.responded]
     last_responding = responding[-1].number if responding else 0
 
@@ -150,7 +182,11 @@ def parse_trace(text: str, destination: str | None = None, jump_ms: float = 30.0
         summary.findings.append(
             f"Hop(s) {', '.join(map(str, silent_middle))} did not answer but later hops did. "
             "Routers often rate-limit or drop traceroute probes; this alone is not packet loss.")
-    if not reached and responding and hops[-1].number > last_responding:
+    if reached is False and not blocked and responding and hops[-1].number == last_responding:
+        summary.findings.append(
+            f"The trace ended at hop {last_responding} without reaching {destination}, probably because "
+            "the hop limit was reached. Rerun with a higher limit before concluding anything.")
+    if reached is False and not blocked and responding and hops[-1].number > last_responding:
         summary.findings.append(
             f"Responses stop after hop {last_responding} ({responding[-1].address}). Either a firewall "
             "beyond it drops probes or the path breaks there. Test the service port with TCP, and "

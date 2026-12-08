@@ -74,6 +74,9 @@ class HostCheckTests(unittest.TestCase):
         self.assertIn("SLAAC", addressing.check_host("2001:db8:10::5/56").findings[0])
         self.assertTrue(addressing.check_host("2001:db8:10::5/64", "2001:db8:10::1").ok)
 
+    def test_ipv6_link_local_gateway_is_valid(self):
+        self.assertTrue(addressing.check_host("2001:db8:10::5/64", "fe80::1").ok)
+
     def test_mixed_family_gateway(self):
         self.assertIn("different IP version", addressing.check_host("10.0.0.5/24", "2001:db8::1").findings[0])
 
@@ -106,6 +109,21 @@ class PingTests(unittest.TestCase):
         s = pathcheck.parse_ping(fixture("ping-windows-healthy.txt"))
         self.assertEqual((s.sent, s.replies, len(s.rtt_ms)), (4, 4, 4))
         self.assertEqual(s.findings, [])
+
+    def test_windows_mixed_replies_and_unreachable_are_not_contradictory(self):
+        text = ("Pinging 192.0.2.20 with 32 bytes of data:\n"
+                "Reply from 192.0.2.20: bytes=32 time=4ms TTL=127\n"
+                "Reply from 192.0.2.20: bytes=32 time=5ms TTL=127\n"
+                "Reply from 192.0.2.5: Destination host unreachable.\n"
+                "Reply from 192.0.2.5: Destination host unreachable.\n\n"
+                "Ping statistics for 192.0.2.20:\n"
+                "    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\n")
+        s = pathcheck.parse_ping(text)
+        self.assertEqual((s.replies, s.error_replies, s.loss_percent), (2, 2, 50.0))
+        joined = " ".join(s.findings)
+        self.assertIn("only 2 were echo replies", joined)
+        self.assertNotIn("Treat the target as unreachable", joined)
+        self.assertNotIn("No echo replies", joined)
 
     def test_high_latency_threshold(self):
         text = "\n".join(f"64 bytes from 192.0.2.1: icmp_seq={i} ttl=60 time=180.0 ms" for i in range(5))
@@ -142,6 +160,36 @@ class TraceTests(unittest.TestCase):
         t = pathcheck.parse_trace(text)
         self.assertTrue(t.reached_destination)
         self.assertEqual(t.findings, [])
+
+    def test_windows_router_reports_destination_unreachable(self):
+        text = ("Tracing route to 198.51.100.40 over a maximum of 30 hops\n\n"
+                "  1    <1 ms    <1 ms    <1 ms  192.168.1.1\n"
+                "  2     9 ms     8 ms     9 ms  203.0.113.1 reports: Destination host unreachable.\n\nTrace complete.\n")
+        t = pathcheck.parse_trace(text)
+        self.assertFalse(t.reached_destination)
+        self.assertEqual(t.hops[1].unreachable, "host")
+        self.assertIn("Hop 2 (203.0.113.1) reported destination host unreachable", t.findings[0])
+
+    def test_linux_administratively_prohibited_flag(self):
+        text = ("traceroute to 198.51.100.40 (198.51.100.40), 30 hops max, 60 byte packets\n"
+                " 1  192.168.1.1 (192.168.1.1)  0.5 ms  0.4 ms  0.4 ms\n"
+                " 2  203.0.113.1 (203.0.113.1)  8.1 ms !X  8.0 ms !X  7.9 ms !X\n")
+        t = pathcheck.parse_trace(text)
+        self.assertFalse(t.reached_destination)
+        self.assertEqual((t.hops[1].address, t.hops[1].unreachable), ("203.0.113.1", "administratively prohibited"))
+
+    def test_trace_that_hits_the_hop_limit_is_reported(self):
+        text = ("traceroute to 198.51.100.40 (198.51.100.40), 2 hops max, 60 byte packets\n"
+                " 1  192.168.1.1 (192.168.1.1)  0.5 ms  0.4 ms  0.4 ms\n"
+                " 2  203.0.113.1 (203.0.113.1)  8.1 ms  8.0 ms  7.9 ms\n")
+        t = pathcheck.parse_trace(text)
+        self.assertFalse(t.reached_destination)
+        self.assertIn("hop limit", t.findings[0])
+
+    def test_unknown_destination_is_not_reported_as_unreached(self):
+        t = pathcheck.parse_trace(" 1  192.168.1.1 (192.168.1.1)  0.5 ms  0.4 ms  0.4 ms\n")
+        self.assertIsNone(t.reached_destination)
+        self.assertIn("could not be identified", t.findings[0])
 
     def test_empty_trace_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -189,7 +237,25 @@ class FirewallTests(unittest.TestCase):
     def test_icmp_ignores_ports_and_any_any_allow_is_flagged(self):
         rules = firewall.load_rules([{"name": "open", "action": "allow", "protocol": "any"}])
         self.assertEqual(firewall.evaluate(rules, self.flow("icmp", "192.0.2.1", "198.51.100.1"))[0], "allow")
-        self.assertIn("any source to any port", firewall.audit(rules)[0])
+        self.assertIn("any source to every port on any protocol on 0.0.0.0/0", firewall.audit(rules)[0])
+
+    def test_no_overlap_warning_when_an_earlier_deny_already_blocks_the_overlap(self):
+        rules = firewall.load_rules([
+            {"name": "deny-guest-internal", "action": "deny", "protocol": "any", "source": "10.20.1.0/25", "destination": "10.0.0.0/8"},
+            {"name": "guest-web", "action": "allow", "protocol": "tcp", "source": "10.20.1.0/25", "destination": "any", "port": 443},
+            {"name": "deny-guest-lab", "action": "deny", "protocol": "tcp", "source": "10.20.1.0/25", "destination": "10.30.0.0/24"},
+        ])
+        findings = firewall.audit(rules)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("'deny-guest-lab' (deny) is shadowed", findings[0])  # redundant, but nothing leaks
+        self.assertNotIn("partly overlaps", " ".join(findings))
+
+    def test_same_action_shadow_is_reported_as_redundant(self):
+        rules = firewall.load_rules([
+            {"name": "web", "action": "allow", "protocol": "tcp", "source": "10.0.0.0/8", "destination": "any", "port": "80-443"},
+            {"name": "https", "action": "allow", "protocol": "tcp", "source": "10.20.0.0/24", "destination": "any", "port": 443},
+        ])
+        self.assertIn("is redundant with", firewall.audit(rules)[0])
 
     def test_invalid_rules_are_rejected(self):
         for bad in ([{"action": "permit"}], [{"action": "allow", "protocol": "gre"}],

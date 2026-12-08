@@ -39,7 +39,7 @@ Each scenario uses the files in this repository. Addresses are private ranges or
 - **Interpret:** a new rule placed below a broader rule never matches. Use `--flow` to show exactly which rule handles the traffic.
 - **Safe action:** propose the reordered rule set through change control and include the before and after `--flow` results as evidence.
 
-## 6. "Is the server network actually isolated from staff?"
+## 6. "Is the server network isolated from staff for the paths we care about?"
 
 - **Test:** `bash lab/run-segmentation-demo.sh`
-- **Interpret:** the expected path (admin → bastion → server) works and every bypass fails with `ENETUNREACH` or a DNS failure. A segmentation test must also prove the allowed path works. Otherwise "blocked" might just mean "broken".
+- **Interpret:** in the seven observed checks, the expected path (admin → bastion, and bastion → server from the dual-homed container) works, and each tested bypass fails with `ENETUNREACH` or a DNS failure. A segmentation check must include an allowed path that works. Otherwise "blocked" might just mean "broken". The result covers only the paths tested, on Docker bridge networks.

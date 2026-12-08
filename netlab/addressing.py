@@ -126,6 +126,8 @@ def check_host(interface: str, gateway: str | None = None,
         gw = ipaddress.ip_address(gateway)
         if gw.version != ip.version:
             result.findings.append("Gateway is a different IP version from the interface address.")
+        elif gw.version == 6 and gw.is_link_local:
+            pass  # IPv6 routers are normally advertised by their link-local address; this is valid.
         elif gw not in net:
             result.findings.append(
                 f"Gateway {gw} is outside {net}. The host cannot ARP for it, so only the local "

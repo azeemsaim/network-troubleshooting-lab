@@ -40,6 +40,15 @@ class Rule:
                 and self.destination.overlaps(other.destination)
                 and self.ports[0] <= other.ports[1] and other.ports[0] <= self.ports[1])
 
+    def intersection(self, other: "Rule") -> "Rule":
+        """The traffic matched by both rules (call only when they overlap)."""
+        def narrower(a, b):
+            return a if a.subnet_of(b) else b
+        return Rule(f"{self.name}&{other.name}", other.action,
+                    other.protocol if self.protocol == "any" else self.protocol,
+                    narrower(self.source, other.source), narrower(self.destination, other.destination),
+                    (max(self.ports[0], other.ports[0]), min(self.ports[1], other.ports[1])))
+
     def covers(self, other: "Rule") -> bool:
         """True if every flow ``other`` can match is also matched by this rule."""
         return (self.protocol in ("any", other.protocol)
@@ -119,7 +128,7 @@ def audit(rules: list[Rule]) -> list[str]:
     for index, rule in enumerate(rules):
         for earlier in rules[:index]:
             if earlier.covers(rule):
-                effect = "conflicts with" if earlier.action != rule.action else "duplicates"
+                effect = "conflicts with" if earlier.action != rule.action else "is redundant with"
                 findings.append(
                     f"'{rule.name}' ({rule.action}) is shadowed by earlier '{earlier.name}' "
                     f"({earlier.action}) and never takes effect; it {effect} that rule. "
@@ -131,11 +140,18 @@ def audit(rules: list[Rule]) -> list[str]:
                 # pattern and fails safe. An earlier allow overlapping a later deny lets some of
                 # the traffic the deny was written for through, which is the risky case.
                 if earlier.action == "allow" and rule.action == "deny" and earlier.overlaps(rule):
+                    # If a deny above the allow already blocks the overlapping traffic, nothing leaks.
+                    shared = earlier.intersection(rule)
+                    if any(prior.action == "deny" and prior.covers(shared)
+                           for prior in rules[:rules.index(earlier)]):
+                        continue
                     findings.append(
                         f"'{rule.name}' (deny) partly overlaps earlier '{earlier.name}' (allow); "
                         "for the overlapping traffic the earlier allow wins, so part of what the "
                         "deny was meant to block is still permitted.")
                     break
         if rule.action == "allow" and rule.source.prefixlen == 0 and rule.ports == (0, 65535):
-            findings.append(f"'{rule.name}' allows any source to any port; confirm this is intended.")
+            scope = "port on any protocol" if rule.protocol == "any" else f"{rule.protocol} port"
+            findings.append(f"'{rule.name}' allows any source to every {scope} on "
+                            f"{rule.destination}; confirm this is intended.")
     return findings
