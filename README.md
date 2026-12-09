@@ -1,5 +1,7 @@
 # Network Troubleshooting Lab
 
+[![Tests on main](https://github.com/azeemsaim/network-troubleshooting-lab/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/azeemsaim/network-troubleshooting-lab/actions/workflows/tests.yml?query=branch%3Amain)
+
 Offline tools and an isolated container lab for the network problems a service desk sees every week: "the internet is slow", "I got a 169.254 address", "VPN is connected but nothing works", and "we added a firewall rule but it still doesn't work".
 
 Everything runs locally against saved command output, fictional address plans or an internal-only Docker network. Nothing here scans or probes external networks.
